@@ -1,0 +1,144 @@
+-- Crystal ESP (最適化 + 細い白枠 + Beamトレーサー)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local ESP = {}
+
+local function removeESP(player)
+    local data = ESP[player]
+    if not data then return end
+    if data.highlight then data.highlight:Destroy() end
+    if data.billboard then data.billboard:Destroy() end
+    if data.beam then data.beam:Destroy() end
+    if data.att0 then data.att0:Destroy() end
+    if data.att1 then data.att1:Destroy() end
+    ESP[player] = nil
+end
+
+local function createESP(player)
+    if ESP[player] or player == LocalPlayer then return end
+
+    local char = player.Character
+    if not char then return end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+
+    -- 細い白枠（Highlight）
+    local highlight = Instance.new("Highlight")
+    highlight.FillTransparency = 1
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = char
+
+    -- 名前＋距離
+    local billboard = Instance.new("BillboardGui")
+    billboard.AlwaysOnTop = true
+    billboard.Size = UDim2.new(0, 160, 0, 40)
+    billboard.StudsOffset = Vector3.new(0, 3.5, 0)
+    billboard.Parent = root
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextStrokeTransparency = 0.5
+    label.TextSize = 12
+    label.Font = Enum.Font.SourceSansBold
+    label.Text = player.DisplayName
+    label.Parent = billboard
+
+    -- Beamトレーサー（細い白線）
+    local att0 = Instance.new("Attachment")
+    att0.Parent = root
+
+    local att1 = Instance.new("Attachment")
+    att1.Parent = workspace.Terrain -- 仮の親（後でカメラ方向に調整は難しい）
+
+    local beam = Instance.new("Beam")
+    beam.Attachment0 = att0
+    beam.Attachment1 = att1
+    beam.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+    beam.Width0 = 0.05
+    beam.Width1 = 0.05
+    beam.LightEmission = 1
+    beam.FaceCamera = true
+    beam.Segments = 1
+    beam.Parent = root
+
+    ESP[player] = {
+        highlight = highlight,
+        billboard = billboard,
+        label = label,
+        beam = beam,
+        att0 = att0,
+        att1 = att1,
+        root = root
+    }
+end
+
+local function update()
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local cam = workspace.CurrentCamera
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+
+            if char and hum and root and hum.Health > 0 then
+                if not ESP[player] then
+                    createESP(player)
+                end
+
+                local data = ESP[player]
+                if data and myRoot then
+                    local dist = (myRoot.Position - root.Position).Magnitude
+                    data.label.Text = player.DisplayName .. "\n" .. math.floor(dist) .. " studs"
+
+                    -- Beamの終点をカメラ近くに（簡易トレーサー）
+                    if data.att1 and cam then
+                        data.att1.WorldPosition = cam.CFrame.Position + cam.CFrame.LookVector * 5
+                    end
+                end
+            else
+                removeESP(player)
+            end
+        end
+    end
+end
+
+Players.PlayerRemoving:Connect(removeESP)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function()
+            task.wait(0.4)
+            createESP(player)
+        end)
+        if player.Character then
+            createESP(player)
+        end
+    end
+end
+
+Players.PlayerAdded:Connect(function(plr)
+    plr.CharacterAdded:Connect(function()
+        task.wait(0.4)
+        createESP(plr)
+    end)
+end)
+
+RunService.Heartbeat:Connect(update)
+
+game:GetService("StarterGui"):SetCore("SendNotification", {
+    Title = "ESP + Lines",
+    Text = "細い白枠＋Beam線",
+    Duration = 5
+})
+
+print("ESP with thin lines loaded")
